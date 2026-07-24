@@ -44,7 +44,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
-from pipeline import run_research_pipeline
 
 
 # ---------------------------------------------------------------------------
@@ -64,14 +63,28 @@ class Settings:
     app_name: str = os.getenv("APP_NAME", "RogueAI")
     app_version: str = os.getenv("APP_VERSION", "1.0.0")
     environment: str = os.getenv("ENVIRONMENT", "development")
-    allowed_origins: list[str] = [
-        origin.strip()
-        for origin in os.getenv(
-            "CORS_ALLOWED_ORIGINS",
-            "http://localhost:3000,http://localhost:5173,http://127.0.0.1:5500,http://127.0.0.1:8000,http://localhost:5500",
-        ).split(",")
-        if origin.strip()
-    ]
+    local_allowed_origins: tuple[str, ...] = (
+        "http://localhost:3000",
+        "http://localhost:5173",
+        "http://localhost:5500",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:5173",
+        "http://127.0.0.1:5500",
+    )
+    deployed_frontend_url: str | None = os.getenv("FRONTEND_URL")
+    allowed_origins: list[str] = list(
+        dict.fromkeys(
+            origin.strip()
+            for origin in ",".join(
+                (
+                    ",".join(local_allowed_origins),
+                    os.getenv("CORS_ALLOWED_ORIGINS", ""),
+                    deployed_frontend_url or "",
+                )
+            ).split(",")
+            if origin.strip()
+        )
+    )
     max_workers: int = int(os.getenv("RESEARCH_MAX_WORKERS", "4"))
     request_timeout_seconds: int = int(os.getenv("RESEARCH_TIMEOUT_SECONDS", "180"))
 
@@ -88,6 +101,13 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 logger = logging.getLogger("rogueai.api")
+
+def run_research_pipeline_lazy(topic: str) -> dict[str, Any]:
+    """Import the heavy LangChain pipeline only when a request needs it."""
+
+    from pipeline import run_research_pipeline
+
+    return run_research_pipeline(topic)
 
 
 # ---------------------------------------------------------------------------
@@ -267,8 +287,8 @@ app = FastAPI(
 )
 
 
-# CORS is restricted to known frontend origins. On Render/Vercel, set
-# CORS_ALLOWED_ORIGINS to your deployed frontend URL.
+# CORS is restricted to known frontend origins. For production, set
+# FRONTEND_URL or CORS_ALLOWED_ORIGINS to the deployed frontend URL.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
@@ -338,7 +358,7 @@ async def research(request: ResearchRequest, http_request: Request) -> ResearchR
         raw_result = await asyncio.wait_for(
             loop.run_in_executor(
                 http_request.app.state.executor,
-                run_research_pipeline,
+                run_research_pipeline_lazy,
                 request.topic,
             ),
             timeout=settings.request_timeout_seconds,
@@ -358,6 +378,8 @@ async def research(request: ResearchRequest, http_request: Request) -> ResearchR
     except HTTPException:
         raise
     except Exception as exc:
+        with open("error.log", "w") as f:
+            f.write(traceback.format_exc())
         logger.error(
             "Research failed for topic=%r\n%s",
             request.topic,
@@ -378,5 +400,4 @@ if __name__ == "__main__":
         "main:app",
         host="0.0.0.0",
         port=int(os.getenv("PORT", "8000")),
-        reload=settings.environment == "development",
     )
