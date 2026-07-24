@@ -1,4 +1,4 @@
-# RogueAI
+# RougeAI
 A multi-agent Deep Research system built with:
 
 - LangChain
