@@ -1,72 +1,48 @@
-from agents import build_reader_agent , build_search_agent , writer_chain , critic_chain
+import os
+import re
 
-def run_research_pipeline(topic : str) -> dict:
+from tools import scrape_url, web_search
+
+
+URL_PATTERN = re.compile(r"https?://[^\s\])}>\"']+", re.IGNORECASE)
+
+
+def run_research_pipeline(topic: str) -> dict:
 
     state = {}
 
-    #search agent working 
-    print("\n"+" ="*50)
-    print("step 1 - search agent is working ...")
-    print("="*50)
-
-    search_agent = build_search_agent()
-    search_result = search_agent.invoke({
-        "messages" : [("user", f"Find recent, reliable and detailed information about: {topic}")]
-    })
-    state["search_results"] = search_result['messages'][-1].content
-
-    print("\n search result ",state['search_results'])
-
-    #step 2 - reader agent 
-    print("\n"+" ="*50)
-    print("step 2 - Reader agent is scraping top resources ...")
-    print("="*50)
-
-    reader_agent = build_reader_agent()
-    reader_result = reader_agent.invoke({
-        "messages": [("user",
-            f"Based on the following search results about '{topic}', "
-            f"pick the most relevant URL and scrape it for deeper content.\n\n"
-            f"Search Results:\n{state['search_results'][:800]}"
-        )]
-    })
-
-    state['scraped_content'] = reader_result['messages'][-1].content
-
-    print("\nscraped content: \n", state['scraped_content'])
-
-    #step 3 - writer chain 
-
-    print("\n"+" ="*50)
-    print("step 3 - Writer is drafting the report ...")
-    print("="*50)
-
-    research_combined = (
-        f"SEARCH RESULTS : \n {state['search_results']} \n\n"
-        f"DETAILED SCRAPED CONTENT : \n {state['scraped_content']}"
+    state["search_results"] = web_search.invoke(
+        f"Find recent, reliable and detailed information about: {topic}"
     )
 
-    state["report"] = writer_chain.invoke({
-        "topic" : topic,
-        "research" : research_combined
+    urls = URL_PATTERN.findall(state["search_results"])
+    if urls:
+        state["scraped_content"] = scrape_url.invoke(urls[0].rstrip(".,;:"))
+    else:
+        state["scraped_content"] = "No URL was found in the search results."
+
+    research_combined = (
+        f"SEARCH RESULTS : \n {state['search_results'][:2500]} \n\n"
+        f"DETAILED SCRAPED CONTENT : \n {state['scraped_content'][:3500]}"
+    )
+
+    from agents import get_writer_chain
+
+    state["report"] = get_writer_chain().invoke({
+        "topic": topic,
+        "research": research_combined
     })
 
-    print("\n Final Report\n",state['report'])
+    if os.getenv("ENABLE_RESEARCH_CRITIC", "false").lower() == "true":
+        from agents import get_critic_chain
 
-    #critic report 
-
-    print("\n"+" ="*50)
-    print("step 4 - critic is reviewing the report ")
-    print("="*50)
-
-    state["feedback"] = critic_chain.invoke({
-        "report":state['report']
-    })
-
-    print("\n critic report \n", state['feedback'])
+        state["feedback"] = get_critic_chain().invoke({
+            "report": state["report"]
+        })
+    else:
+        state["feedback"] = "Critic review skipped in lightweight mode."
 
     return state
-
 
 
 if __name__ == "__main__":

@@ -18,6 +18,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (e.key === 'Enter') handleResearch();
     });
 
+    const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    const API_BASE_URL = isLocalhost 
+        ? 'http://127.0.0.1:8000' 
+        : 'https://mulit-agent-researcher.onrender.com';
+
     async function handleResearch() {
         const topic = topicInput.value.trim();
 
@@ -35,7 +40,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         try {
             // Fetch request to FastAPI backend
-            const response = await fetch('http://127.0.0.1:8000/research', {
+            const response = await fetch(`${API_BASE_URL}/api/research`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -55,14 +60,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const data = await response.json();
 
-            // Validate backend response format
-            if (data.status === 'success' && data.data) {
-                // Safely extract the report from the data object
-                let reportContent = data.data;
-                if (typeof data.data === 'object') {
-                    reportContent = data.data.report || JSON.stringify(data.data, null, 2);
-                }
-                showResult(data.topic || topic, reportContent);
+            // Validate backend response format (strict main.py format)
+            if (data.status === 'success' && data.report) {
+                showResult(data.topic || topic, data.report);
             } else {
                 throw new Error("Unexpected response format from the server.");
             }
