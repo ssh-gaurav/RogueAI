@@ -70,6 +70,7 @@ class Settings:
         "http://127.0.0.1:3000",
         "http://127.0.0.1:5173",
         "http://127.0.0.1:5500",
+        "https://mulit-agent-researcher.vercel.app",
     )
     deployed_frontend_url: str | None = os.getenv("FRONTEND_URL")
     allowed_origins: list[str] = list(
