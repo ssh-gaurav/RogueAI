@@ -41,8 +41,9 @@ from typing import Any
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
+from utils.pdf_gen import generate_pdf_from_text
 
 
 
@@ -136,6 +137,12 @@ class ResearchRequest(BaseModel):
         if len(cleaned) < 3:
             raise ValueError("Topic must contain at least 3 characters.")
         return cleaned
+
+
+class DownloadRequest(BaseModel):
+    """Client payload for downloading a generated report as a PDF."""
+    topic: str = Field(..., description="The research topic.")
+    report: str = Field(..., description="The content of the report.")
 
 
 class Source(BaseModel):
@@ -389,6 +396,32 @@ async def research(request: ResearchRequest, http_request: Request) -> ResearchR
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to complete research pipeline.",
+        ) from exc
+
+
+@app.post("/api/download")
+async def download_report(request: DownloadRequest):
+    """Generate a PDF from the given report text and return it as a download."""
+    try:
+        pdf_buffer = generate_pdf_from_text(request.topic, request.report)
+        # Create a safe filename
+        safe_topic = "".join(c if c.isalnum() else "_" for c in request.topic)[:20]
+        filename = f"research_{safe_topic}.pdf"
+        
+        return StreamingResponse(
+            pdf_buffer,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+        )
+    except Exception as exc:
+        logger.error(
+            "Failed to generate PDF for topic=%r\n%s",
+            request.topic,
+            traceback.format_exc(),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to generate PDF report.",
         ) from exc
 
 

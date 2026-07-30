@@ -8,6 +8,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const resultContainer = document.getElementById('result-container');
     const resultTopic = document.getElementById('result-topic');
     const resultContent = document.getElementById('result-content');
+    const downloadBtn = document.getElementById('download-btn');
 
     const loadingPhrases = ['Searching the web...', 'Reading documents...', 'Analyzing data...', 'Generating report...'];
     let phraseInterval;
@@ -112,9 +113,53 @@ document.addEventListener('DOMContentLoaded', () => {
         resultTopic.textContent = `Research: ${topic}`;
         resultContent.textContent = content; // Using textContent preserves line breaks via CSS white-space: pre-wrap
         resultContainer.classList.remove('hidden');
+        downloadBtn.classList.remove('hidden');
+        
+        downloadBtn.onclick = async () => {
+            const originalText = downloadBtn.textContent;
+            downloadBtn.disabled = true;
+            downloadBtn.textContent = 'Generating PDF...';
+            try {
+                const response = await fetch(`${API_BASE_URL}/api/download`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ topic: topic, report: content })
+                });
+                
+                if (!response.ok) {
+                    throw new Error("Failed to generate PDF");
+                }
+                
+                const blob = await response.blob();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.style.display = 'none';
+                a.href = url;
+                // Get filename from Content-Disposition header if possible
+                let filename = `research_${topic.replace(/[^a-z0-9]/gi, '_').toLowerCase()}.pdf`;
+                const disposition = response.headers.get('Content-Disposition');
+                if (disposition && disposition.indexOf('filename=') !== -1) {
+                    const matches = /filename="([^"]+)"/.exec(disposition);
+                    if (matches != null && matches[1]) filename = matches[1];
+                }
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                window.URL.revokeObjectURL(url);
+                a.remove();
+            } catch (error) {
+                alert("Error downloading PDF: " + error.message);
+            } finally {
+                downloadBtn.disabled = false;
+                downloadBtn.textContent = originalText;
+            }
+        };
     }
 
     function hideResult() {
         resultContainer.classList.add('hidden');
+        downloadBtn.classList.add('hidden');
     }
 });

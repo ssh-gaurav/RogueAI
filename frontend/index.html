@@ -29,7 +29,10 @@
             <div id="error-message" class="hidden error"></div>
 
             <div id="result-container" class="hidden">
-                <h2 id="result-topic"></h2>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                    <h2 id="result-topic" style="margin: 0;"></h2>
+                    <button id="download-btn" class="hidden" style="padding: 8px 16px; background-color: var(--primary-color, #4a90e2); color: white; border: none; border-radius: 4px; cursor: pointer;">Download PDF</button>
+                </div>
                 <div id="result-content" class="markdown-body"></div>
             </div>
         </main>
