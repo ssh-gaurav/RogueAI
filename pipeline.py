@@ -18,6 +18,7 @@ def run_research_pipeline(topic: str) -> dict:
     urls = URL_PATTERN.findall(state["search_results"])
     if urls:
         state["scraped_content"] = scrape_url.invoke(urls[0].rstrip(".,;:"))
+
     else:
         state["scraped_content"] = "No URL was found in the search results."
 

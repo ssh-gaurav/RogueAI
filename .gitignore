@@ -1,9 +1,28 @@
+# Virtual Environment
 venv/
-__pycache__/
-.env
+.venv/
+env/
 
+# Python Cache
+__pycache__/
 *.pyc
 *.pyo
 *.pyd
+*.log
+error.log
 
+# Node & Frontend Build
+node_modules/
+frontend/node_modules/
+frontend/dist/
+.DS_Store
+
+# Environment Variables
+.env
+.env.local
+.env.production
+
+# IDE & OS
 .vscode/
+.idea/
+*.swp
