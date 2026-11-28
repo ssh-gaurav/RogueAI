@@ -25,12 +25,24 @@ def get_llm():
     if google_key:
         from langchain_google_genai import ChatGoogleGenerativeAI
 
-        model_name = get_env_var("GEMINI_MODEL") or "gemini-3.8-flash"
-        return ChatGoogleGenerativeAI(
-            model=model_name,
+        primary_model = get_env_var("GEMINI_MODEL") or "gemini-flash-lite-latest"
+        llm = ChatGoogleGenerativeAI(
+            model=primary_model,
             google_api_key=google_key,
             temperature=0,
         )
+        try:
+            fallback_model = "gemini-3.1-flash-lite"
+            if primary_model != fallback_model:
+                fallback_llm = ChatGoogleGenerativeAI(
+                    model=fallback_model,
+                    google_api_key=google_key,
+                    temperature=0,
+                )
+                return llm.with_fallbacks([fallback_llm])
+        except Exception:
+            pass
+        return llm
 
     groq_key = get_env_var("GROQ_API_KEY", "GROQ_KEY")
     if groq_key:
