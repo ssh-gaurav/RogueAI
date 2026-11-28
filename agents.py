@@ -20,12 +20,19 @@ def get_llm():
             temperature=0,
         )
 
-    from langchain_groq import ChatGroq
+    groq_key = os.getenv("GROQ_API_KEY")
+    if groq_key:
+        from langchain_groq import ChatGroq
 
-    return ChatGroq(
-        model=os.getenv("GROQ_MODEL", "llama-3.1-8b-instant"),
-        temperature=0,
-        max_tokens=int(os.getenv("GROQ_MAX_TOKENS", "900")),
+        return ChatGroq(
+            model=os.getenv("GROQ_MODEL", "llama-3.1-8b-instant"),
+            api_key=groq_key,
+            temperature=0,
+            max_tokens=int(os.getenv("GROQ_MAX_TOKENS", "900")),
+        )
+
+    raise ValueError(
+        "No LLM API key configured. Please set GEMINI_API_KEY in your environment variables."
     )
 
 # Agents : searching agent

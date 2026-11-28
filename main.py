@@ -362,11 +362,12 @@ async def research(request: ResearchRequest, http_request: Request) -> ResearchR
     """Run the blocking AI research pipeline without blocking FastAPI's event loop."""
 
     loop = asyncio.get_running_loop()
+    executor = getattr(http_request.app.state, "executor", None)
 
     try:
         raw_result = await asyncio.wait_for(
             loop.run_in_executor(
-                http_request.app.state.executor,
+                executor,
                 run_research_pipeline_lazy,
                 request.topic,
             ),
@@ -396,7 +397,7 @@ async def research(request: ResearchRequest, http_request: Request) -> ResearchR
         )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to complete research pipeline.",
+            detail=f"Failed to complete research pipeline: {exc}",
         ) from exc
 
 
