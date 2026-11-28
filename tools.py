@@ -8,7 +8,19 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-tavily_key = os.getenv("TAVILY_API_KEY")
+def get_env_var(*names: str) -> str | None:
+    """Find an environment variable matching any given name, case-insensitively."""
+    env_lower = {k.lower(): v for k, v in os.environ.items() if v}
+    for name in names:
+        val = os.getenv(name)
+        if val:
+            return val
+        val_lower = env_lower.get(name.lower())
+        if val_lower:
+            return val_lower
+    return None
+
+tavily_key = get_env_var("TAVILY_API_KEY", "TAVILY_KEY")
 tavily = TavilyClient(api_key=tavily_key) if tavily_key else None
 
 

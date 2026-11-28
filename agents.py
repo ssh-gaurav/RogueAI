@@ -7,28 +7,40 @@ from langchain_core.output_parsers import StrOutputParser
 
 load_dotenv()
 
+def get_env_var(*names: str) -> str | None:
+    """Find an environment variable matching any given name, case-insensitively."""
+    env_lower = {k.lower(): v for k, v in os.environ.items() if v}
+    for name in names:
+        val = os.getenv(name)
+        if val:
+            return val
+        val_lower = env_lower.get(name.lower())
+        if val_lower:
+            return val_lower
+    return None
+
 @lru_cache(maxsize=1)
 def get_llm():
-    google_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+    google_key = get_env_var("GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_KEY", "GOOGLE_KEY")
     if google_key:
         from langchain_google_genai import ChatGoogleGenerativeAI
 
-        model_name = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+        model_name = get_env_var("GEMINI_MODEL") or "gemini-3.8-flash"
         return ChatGoogleGenerativeAI(
             model=model_name,
             google_api_key=google_key,
             temperature=0,
         )
 
-    groq_key = os.getenv("GROQ_API_KEY")
+    groq_key = get_env_var("GROQ_API_KEY", "GROQ_KEY")
     if groq_key:
         from langchain_groq import ChatGroq
 
         return ChatGroq(
-            model=os.getenv("GROQ_MODEL", "llama-3.1-8b-instant"),
+            model=get_env_var("GROQ_MODEL") or "llama-3.1-8b-instant",
             api_key=groq_key,
             temperature=0,
-            max_tokens=int(os.getenv("GROQ_MAX_TOKENS", "900")),
+            max_tokens=int(get_env_var("GROQ_MAX_TOKENS") or "900"),
         )
 
     raise ValueError(
