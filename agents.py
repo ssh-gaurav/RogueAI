@@ -1,20 +1,25 @@
-# from langchain_google_genai import ChatGoogleGenerativeAI
 from functools import lru_cache
-
-from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.output_parsers import StrOutputParser
 import os
 from dotenv import load_dotenv
 
-load_dotenv()
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.output_parsers import StrOutputParser
 
-# llm = ChatGoogleGenerativeAI(
-#     model="gemini-2.5-flash",
-#     temperature=0
-# )
+load_dotenv()
 
 @lru_cache(maxsize=1)
 def get_llm():
+    google_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+    if google_key:
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        model_name = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+        return ChatGoogleGenerativeAI(
+            model=model_name,
+            google_api_key=google_key,
+            temperature=0,
+        )
+
     from langchain_groq import ChatGroq
 
     return ChatGroq(
