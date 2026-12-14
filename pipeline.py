@@ -1,63 +1,90 @@
+"""Research pipeline entrypoint bridging RogueAI API and Adaptive Research Engine."""
+
+from __future__ import annotations
+
+import asyncio
 import os
 import re
+from typing import Any
 
-from tools import scrape_url, web_search
+from research.orchestrator import ResearchOrchestrator
+from research.schemas import BudgetConfig, ResearchMode, ResearchState
 
 
 URL_PATTERN = re.compile(r"https?://[^\s\])}>\"']+", re.IGNORECASE)
 
 
-def run_research_pipeline(topic: str) -> dict:
-
-    state = {}
-
-    try:
-        state["search_results"] = web_search.invoke(
-            f"Find recent, reliable and detailed information about: {topic}"
-        )
-    except Exception as e:
-        state["search_results"] = (
-            f"Title: Research Overview for {topic}\n"
-            f"URL: https://en.wikipedia.org/wiki/{topic.replace(' ', '_')}\n"
-            f"Snippet: Domain overview regarding {topic}. (Search note: {e})"
-        )
-
-    urls = URL_PATTERN.findall(state["search_results"])
-    if urls:
-        try:
-            state["scraped_content"] = scrape_url.invoke(urls[0].rstrip(".,;:"))
-        except Exception as e:
-            state["scraped_content"] = f"Content preview unavailable: {e}"
-    else:
-        state["scraped_content"] = "No URL was found in the search results."
-
-    research_combined = (
-        f"SEARCH RESULTS : \n {state['search_results'][:2500]} \n\n"
-        f"DETAILED SCRAPED CONTENT : \n {state['scraped_content'][:3500]}"
+async def run_adaptive_research(
+    topic: str,
+    mode: ResearchMode | str = ResearchMode.DEEP,
+    budget: BudgetConfig | dict[str, Any] | None = None,
+    on_event=None,
+    research_id: str | None = None,
+) -> ResearchState:
+    """Execute the asynchronous adaptive research orchestrator."""
+    resolved_budget = (
+        BudgetConfig.model_validate(budget) if isinstance(budget, dict) else budget
+    )
+    orchestrator = ResearchOrchestrator()
+    return await orchestrator.run(
+        query=topic,
+        mode=mode,
+        budget=resolved_budget,
+        on_event=on_event,
+        research_id=research_id,
     )
 
-    from agents import get_writer_chain
 
-    state["report"] = get_writer_chain().invoke({
-        "topic": topic,
-        "research": research_combined
-    })
+def state_to_pipeline_dict(state: ResearchState) -> dict[str, Any]:
+    """Convert ResearchState into the dictionary shape expected by normalize_pipeline_result."""
+    search_lines = [
+        f"Title: {s.title or 'N/A'}\nURL: {s.url}"
+        for s in state.sources.values()
+    ]
+    scraped_lines = [
+        ev.excerpt for ev in state.evidence if ev.is_scraped_fulltext
+    ]
 
-    if os.getenv("ENABLE_RESEARCH_CRITIC", "false").lower() == "true":
+    feedback = state.feedback
+    if not feedback and os.getenv("ENABLE_RESEARCH_CRITIC", "false").lower() == "true" and state.report:
         try:
             from agents import get_critic_chain
 
-            state["feedback"] = get_critic_chain().invoke({
-                "report": state["report"]
-            })
+            feedback = get_critic_chain().invoke({"report": state.report})
         except Exception:
-            state["feedback"] = "Critic review skipped."
-    else:
-        state["feedback"] = "Critic review skipped in lightweight mode."
+            feedback = "Critic review skipped."
+    elif not feedback:
+        feedback = (
+            f"Adaptive {state.mode.value} research completed in {state.iterations} "
+            f"iteration(s) across {len(state.sources)} source(s)."
+        )
 
-    return state
+    return {
+        "research_id": state.research_id,
+        "mode": state.mode.value,
+        "status": state.status.value,
+        "report": state.report,
+        "feedback": feedback,
+        "search_results": "\n-----\n".join(search_lines),
+        "scraped_content": "\n\n".join(scraped_lines),
+        "sources_metadata": [s.model_dump() for s in state.sources.values()],
+        "iterations": state.iterations,
+        "knowledge_gaps": state.knowledge_gaps,
+        "resource_usage": state.resource_usage.model_dump(),
+    }
+
+
+def run_research_pipeline(
+    topic: str,
+    mode: str = "deep",
+    budget: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Synchronous wrapper around the adaptive research pipeline."""
+    state = asyncio.run(run_adaptive_research(topic=topic, mode=mode, budget=budget))
+    return state_to_pipeline_dict(state)
 
 
 if __name__ == "__main__":
-    topic = input("\n Enter a research topic : ")
-    run_research_pipeline(topic)
+    topic_input = input("\n Enter a research topic : ")
+    result = run_research_pipeline(topic_input)
+    print(result.get("report", ""))

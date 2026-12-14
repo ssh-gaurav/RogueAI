@@ -123,10 +123,18 @@ class ResearchRequest(BaseModel):
 
     topic: str = Field(
         ...,
-        min_length=3,
+        min_length=2,
         max_length=300,
         description="The research topic or question.",
         examples=["Recent advances in AI-powered drug discovery"],
+    )
+    mode: str = Field(
+        default="deep",
+        description="Research mode: quick, deep, or advanced.",
+    )
+    budget: dict[str, Any] | None = Field(
+        default=None,
+        description="Optional resource budget overrides.",
     )
 
     @field_validator("topic")
@@ -135,9 +143,17 @@ class ResearchRequest(BaseModel):
         cleaned = " ".join(value.strip().split())
         if not cleaned:
             raise ValueError("Topic cannot be empty.")
-        if len(cleaned) < 3:
-            raise ValueError("Topic must contain at least 3 characters.")
+        if len(cleaned) < 2:
+            raise ValueError("Topic must contain at least 2 characters.")
         return cleaned
+
+    @field_validator("mode")
+    @classmethod
+    def validate_mode(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in ("quick", "deep", "advanced"):
+            raise ValueError("Mode must be one of: quick, deep, advanced.")
+        return normalized
 
 
 class DownloadRequest(BaseModel):
@@ -157,11 +173,16 @@ class ResearchResponse(BaseModel):
     """Structured response returned by /api/research."""
 
     status: str = "success"
+    research_id: str | None = None
+    mode: str | None = None
     topic: str
     report: str
     feedback: str | None = None
     verdict: str | None = None
     sources: list[Source] = Field(default_factory=list)
+    iterations: int | None = None
+    knowledge_gaps: list[str] = Field(default_factory=list)
+    resource_usage: dict[str, Any] | None = None
 
 
 class ErrorResponse(BaseModel):
@@ -259,10 +280,15 @@ def normalize_pipeline_result(topic: str, result: dict[str, Any]) -> ResearchRes
 
     return ResearchResponse(
         topic=topic,
+        research_id=result.get("research_id"),
+        mode=result.get("mode"),
         report=report,
         feedback=feedback or None,
         verdict=extract_verdict(feedback),
         sources=extract_sources(search_output, scraped_content, report),
+        iterations=result.get("iterations"),
+        knowledge_gaps=result.get("knowledge_gaps") or [],
+        resource_usage=result.get("resource_usage"),
     )
 
 
@@ -359,24 +385,19 @@ async def health_check() -> HealthResponse:
 
 @app.post("/api/research", response_model=ResearchResponse)
 async def research(request: ResearchRequest, http_request: Request) -> ResearchResponse:
-    """Run the blocking AI research pipeline without blocking FastAPI's event loop."""
-
-    loop = asyncio.get_running_loop()
-    executor = getattr(http_request.app.state, "executor", None)
+    """Run the adaptive AI research pipeline asynchronously."""
+    from pipeline import run_adaptive_research, state_to_pipeline_dict
 
     try:
-        raw_result = await asyncio.wait_for(
-            loop.run_in_executor(
-                executor,
-                run_research_pipeline_lazy,
-                request.topic,
+        state = await asyncio.wait_for(
+            run_adaptive_research(
+                topic=request.topic,
+                mode=request.mode,
+                budget=request.budget,
             ),
             timeout=settings.request_timeout_seconds,
         )
-
-        if not isinstance(raw_result, dict):
-            raise ValueError("Research pipeline returned an invalid response type.")
-
+        raw_result = state_to_pipeline_dict(state)
         return normalize_pipeline_result(topic=request.topic, result=raw_result)
 
     except asyncio.TimeoutError as exc:
@@ -399,6 +420,81 @@ async def research(request: ResearchRequest, http_request: Request) -> ResearchR
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to complete research pipeline: {exc}",
         ) from exc
+
+
+@app.post("/api/research/stream")
+async def research_stream(request: ResearchRequest):
+    """Stream real-time structured research progress events via SSE."""
+    import json
+    from pipeline import run_adaptive_research, state_to_pipeline_dict
+
+    queue: asyncio.Queue[str | None] = asyncio.Queue()
+
+    async def on_event(event) -> None:
+        payload = event.model_dump()
+        await queue.put(f"event: {event.event}\ndata: {json.dumps(payload)}\n\n")
+
+    async def runner() -> None:
+        try:
+            state = await asyncio.wait_for(
+                run_adaptive_research(
+                    topic=request.topic,
+                    mode=request.mode,
+                    budget=request.budget,
+                    on_event=on_event,
+                ),
+                timeout=settings.request_timeout_seconds,
+            )
+            final_dict = state_to_pipeline_dict(state)
+            final_resp = normalize_pipeline_result(topic=request.topic, result=final_dict)
+            await queue.put(
+                f"event: research.result\ndata: {final_resp.model_dump_json()}\n\n"
+            )
+        except Exception as exc:
+            err_payload = json.dumps({"status": "error", "detail": str(exc)})
+            await queue.put(f"event: research.error\ndata: {err_payload}\n\n")
+        finally:
+            await queue.put(None)
+
+    async def event_generator():
+        task = asyncio.create_task(runner())
+        try:
+            while True:
+                chunk = await queue.get()
+                if chunk is None:
+                    break
+                yield chunk
+        finally:
+            if not task.done():
+                task.cancel()
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.get("/api/research/{research_id}")
+async def get_research_state(research_id: str) -> dict[str, Any]:
+    """Retrieve the structured state of a research session."""
+    from research.schemas import get_state_store
+
+    state = get_state_store().get(research_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail="Research session not found.")
+    return state.model_dump(mode="json")
+
+
+@app.post("/api/research/{research_id}/cancel")
+async def cancel_research(research_id: str) -> dict[str, Any]:
+    """Cancel an in-flight research session."""
+    from research.schemas import get_state_store
+
+    cancelled = get_state_store().cancel(research_id)
+    if not cancelled:
+        raise HTTPException(status_code=404, detail="Research session not found.")
+    return {"status": "cancelling", "research_id": research_id}
 
 
 @app.post("/api/download")
