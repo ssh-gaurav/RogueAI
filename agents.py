@@ -129,3 +129,41 @@ One line verdict:
 @lru_cache(maxsize=1)
 def get_critic_chain():
     return critic_prompt | get_llm() | StrOutputParser()
+
+
+def invoke_structured(schema_cls, messages: list[tuple[str, str]], llm=None):
+    """Invoke the LLM and validate output against a Pydantic schema.
+
+    Uses native `with_structured_output` when supported and falls back to
+    JSON parsing if a provider or fallback wrapper returns raw text.
+    """
+    import json
+    import re
+
+    model = llm or get_llm()
+    prompt = ChatPromptTemplate.from_messages(messages)
+
+    try:
+        structured_llm = model.with_structured_output(schema_cls)
+        result = (prompt | structured_llm).invoke({})
+        if isinstance(result, schema_cls):
+            return result
+        if isinstance(result, dict):
+            return schema_cls.model_validate(result)
+    except Exception:
+        pass
+
+    # Fallback: request strict JSON and validate via Pydantic
+    json_hint = (
+        f"\n\nReturn ONLY valid JSON matching this schema: "
+        f"{json.dumps(schema_cls.model_json_schema())}"
+    )
+    fallback_messages = list(messages)
+    role, content = fallback_messages[-1]
+    fallback_messages[-1] = (role, content + json_hint)
+    raw = (ChatPromptTemplate.from_messages(fallback_messages) | model | StrOutputParser()).invoke({})
+    text = str(raw).strip()
+    match = re.search(r"\{.*\}", text, flags=re.DOTALL)
+    if not match:
+        raise ValueError(f"LLM did not return valid JSON for {schema_cls.__name__}")
+    return schema_cls.model_validate_json(match.group(0))
