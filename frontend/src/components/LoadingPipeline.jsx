@@ -1,54 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { Globe, FileSearch, ShieldCheck, Brain, CheckCircle2, Loader2, Sparkles, AlertCircle } from 'lucide-react';
+import { Globe, FileSearch, ShieldCheck, FileText, Check, Loader2 } from 'lucide-react';
 
 const PIPELINE_STEPS = [
-  {
-    id: 1,
-    name: 'Web Intelligence Search',
-    agent: 'Search Agent',
-    icon: Globe,
-    color: 'text-cyan-400',
-    bgColor: 'bg-cyan-500/10',
-    borderColor: 'border-cyan-500/30',
-    description: 'Scanning live internet databases and Tavily search index...',
-  },
-  {
-    id: 2,
-    name: 'Content Extraction',
-    agent: 'Scraper Agent',
-    icon: FileSearch,
-    color: 'text-indigo-400',
-    bgColor: 'bg-indigo-500/10',
-    borderColor: 'border-indigo-500/30',
-    description: 'Scraping target articles, raw text, and empirical datasets...',
-  },
-  {
-    id: 3,
-    name: 'Critical Analysis',
-    agent: 'Critic Agent',
-    icon: ShieldCheck,
-    color: 'text-purple-400',
-    bgColor: 'bg-purple-500/10',
-    borderColor: 'border-purple-500/30',
-    description: 'Fact-checking claims, evaluating source reliability & bias...',
-  },
-  {
-    id: 4,
-    name: 'Synthesis & Generation',
-    agent: 'Synthesis Agent',
-    icon: Brain,
-    color: 'text-emerald-400',
-    bgColor: 'bg-emerald-500/10',
-    borderColor: 'border-emerald-500/30',
-    description: 'Compiling structured report with citations and executive takeaways...',
-  },
+  { id: 1, name: 'Plan & Search', icon: Globe },
+  { id: 2, name: 'Gather Evidence', icon: FileSearch },
+  { id: 3, name: 'Evaluate & Replan', icon: ShieldCheck },
+  { id: 4, name: 'Synthesize', icon: FileText },
 ];
 
-export default function LoadingPipeline({ topic }) {
-  const [currentStepIndex, setCurrentStepIndex] = useState(0);
+export default function LoadingPipeline({ topic, mode = 'deep', events = [], onCancel }) {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
-  // Timer tick
   useEffect(() => {
     const timer = setInterval(() => {
       setElapsedSeconds((prev) => prev + 1);
@@ -56,113 +18,106 @@ export default function LoadingPipeline({ topic }) {
     return () => clearInterval(timer);
   }, []);
 
-  // Step progression animation based on elapsed time
-  useEffect(() => {
-    if (elapsedSeconds > 4 && currentStepIndex === 0) setCurrentStepIndex(1);
-    if (elapsedSeconds > 12 && currentStepIndex === 1) setCurrentStepIndex(2);
-    if (elapsedSeconds > 24 && currentStepIndex === 2) setCurrentStepIndex(3);
-  }, [elapsedSeconds, currentStepIndex]);
+  const eventNames = events.map((e) => e.event);
+  let currentStepIndex = 0;
+  if (eventNames.includes('research.synthesis.started') || eventNames.includes('research.completed')) {
+    currentStepIndex = 3;
+  } else if (eventNames.includes('research.evaluation.completed') || eventNames.includes('research.plan.updated')) {
+    currentStepIndex = 2;
+  } else if (eventNames.includes('research.task.started') || eventNames.includes('research.source.discovered')) {
+    currentStepIndex = 1;
+  } else if (elapsedSeconds > 4 && events.length === 0) {
+    currentStepIndex = 1;
+  }
 
+  const latestSummary = events.length > 0 ? events[events.length - 1].summary : 'Planning research tasks...';
   const progressPercentage = Math.min(
     Math.round(((currentStepIndex + 0.6) / PIPELINE_STEPS.length) * 100),
     95
   );
 
   return (
-    <div className="w-full max-w-4xl mx-auto space-y-6">
-      
-      {/* Top Banner Card */}
-      <div className="glass-panel rounded-2xl p-6 border border-slate-700/60 shadow-2xl relative overflow-hidden">
-        
-        {/* Animated Background Pulse */}
-        <div className="absolute top-0 right-0 w-96 h-96 bg-indigo-500/10 rounded-full blur-3xl -z-10 pointer-events-none animate-pulse"></div>
-
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-800">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="flex h-2 w-2 relative">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-indigo-500"></span>
-              </span>
-              <span className="text-xs font-semibold text-indigo-400 uppercase tracking-widest">
-                Autonomous Research In Progress
-              </span>
+    <div className="w-full max-w-2xl mx-auto space-y-4">
+      <div className="rounded-2xl bg-[#141414] border border-zinc-800 p-5 space-y-5">
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2 text-xs text-zinc-400">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-300" />
+              <span className="capitalize">{mode} research</span>
+              <span>•</span>
+              <span className="font-mono">{elapsedSeconds}s</span>
             </div>
-            <h2 className="text-xl font-bold text-slate-100 line-clamp-1">
-              "{topic}"
+            <h2 className="text-base font-medium text-zinc-100 truncate">
+              {topic}
             </h2>
           </div>
 
-          {/* Time Counter Badge */}
-          <div className="flex items-center gap-3">
-            <div className="px-3.5 py-1.5 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center gap-2">
-              <Loader2 className="w-4 h-4 text-indigo-400 animate-spin" />
-              <span className="text-xs font-mono text-slate-300">
-                Elapsed: <strong className="text-white">{elapsedSeconds}s</strong>
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Progress Bar */}
-        <div className="pt-6 space-y-2">
-          <div className="flex justify-between items-center text-xs">
-            <span className="text-slate-400 font-medium">Pipeline Completion</span>
-            <span className="font-mono text-indigo-400 font-bold">{progressPercentage}%</span>
-          </div>
-          <div className="w-full h-2 bg-slate-900 rounded-full overflow-hidden p-0.5 border border-slate-800">
-            <div
-              className="h-full bg-gradient-to-r from-cyan-500 via-indigo-500 to-purple-500 rounded-full transition-all duration-700 ease-out"
-              style={{ width: `${progressPercentage}%` }}
-            ></div>
-          </div>
-        </div>
-
-      </div>
-
-      {/* Agents Flow Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        {PIPELINE_STEPS.map((step, idx) => {
-          const IconComponent = step.icon;
-          const isDone = idx < currentStepIndex;
-          const isCurrent = idx === currentStepIndex;
-          const isPending = idx > currentStepIndex;
-
-          return (
-            <div
-              key={step.id}
-              className={`p-4 rounded-xl border transition-all duration-300 ${
-                isCurrent
-                  ? `${step.bgColor} ${step.borderColor} shadow-lg ring-1 ring-indigo-500/50 scale-[1.02]`
-                  : isDone
-                  ? 'bg-slate-900/40 border-emerald-500/20 opacity-90'
-                  : 'bg-slate-900/20 border-slate-800/60 opacity-40'
-              }`}
+          {onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-300 bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 hover:text-white transition-colors shrink-0"
             >
-              <div className="flex items-center justify-between mb-3">
-                <div className={`p-2 rounded-lg ${step.bgColor} ${step.color}`}>
-                  <IconComponent className="w-4 h-4" />
-                </div>
-                {isDone && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
-                {isCurrent && <Loader2 className="w-4 h-4 text-indigo-400 animate-spin" />}
-              </div>
+              Cancel
+            </button>
+          )}
+        </div>
 
-              <div className="space-y-1">
-                <span className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">
-                  Step 0{step.id} • {step.agent}
-                </span>
-                <h3 className={`text-xs font-bold ${isCurrent ? 'text-white' : 'text-slate-300'}`}>
-                  {step.name}
-                </h3>
-                <p className="text-[11px] text-slate-400 line-clamp-2 leading-relaxed pt-1">
-                  {step.description}
-                </p>
+        <div className="space-y-2">
+          <div className="flex justify-between items-center text-xs text-zinc-400 gap-2">
+            <span className="truncate">{latestSummary}</span>
+            <span className="font-mono text-zinc-300 shrink-0">{progressPercentage}%</span>
+          </div>
+          <div className="w-full h-1.5 bg-zinc-900 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-zinc-200 rounded-full transition-all duration-500 ease-out"
+              style={{ width: `${progressPercentage}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+          {PIPELINE_STEPS.map((step, idx) => {
+            const IconComponent = step.icon;
+            const isDone = idx < currentStepIndex;
+            const isCurrent = idx === currentStepIndex;
+
+            return (
+              <div
+                key={step.id}
+                className={`p-3 rounded-xl border transition-colors ${
+                  isCurrent
+                    ? 'bg-zinc-900 border-zinc-700 text-zinc-100'
+                    : isDone
+                    ? 'bg-zinc-900/50 border-zinc-800 text-zinc-300'
+                    : 'bg-transparent border-zinc-800/60 text-zinc-600'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <IconComponent className="w-3.5 h-3.5" />
+                  {isDone && <Check className="w-3.5 h-3.5 text-zinc-300" />}
+                  {isCurrent && <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-300" />}
+                </div>
+                <p className="text-xs font-medium">{step.name}</p>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
 
+      {events.length > 0 && (
+        <div className="rounded-2xl bg-[#141414] border border-zinc-800/80 p-4 space-y-2">
+          <div className="text-[11px] font-medium text-zinc-500">Activity</div>
+          <div className="max-h-32 overflow-y-auto space-y-1.5 pr-1">
+            {events.slice(-6).map((ev, i) => (
+              <div key={i} className="flex items-center justify-between gap-2 text-xs text-zinc-400">
+                <span className="truncate">{ev.summary}</span>
+                <span className="text-[11px] font-mono text-zinc-600 shrink-0">{ev.event}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

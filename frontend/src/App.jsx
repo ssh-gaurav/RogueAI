@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Header from './components/Header';
 import ResearchForm from './components/ResearchForm';
 import LoadingPipeline from './components/LoadingPipeline';
@@ -19,11 +19,15 @@ const API_BASE_URL = isLocalhost
 
 export default function App() {
   const [topic, setTopic] = useState('');
+  const [researchMode, setResearchMode] = useState('deep');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const [reportData, setReportData] = useState(null);
+  const [streamEvents, setStreamEvents] = useState([]);
+  const [activeResearchId, setActiveResearchId] = useState(null);
   const [history, setHistory] = useState([]);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const abortControllerRef = useRef(null);
 
   // Load history from localStorage on mount
   useEffect(() => {
@@ -67,23 +71,33 @@ export default function App() {
     localStorage.removeItem('rogueai_research_history');
   };
 
-  // Handle research execution
-  const handleResearch = async (searchTopic) => {
+  // Handle research execution with real-time SSE streaming
+  const handleResearch = async (searchTopic, mode = researchMode) => {
     if (!searchTopic) return;
 
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setTopic(searchTopic);
+    setResearchMode(mode);
     setIsLoading(true);
     setError(null);
     setReportData(null);
+    setStreamEvents([]);
+    setActiveResearchId(null);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/research`, {
+      const response = await fetch(`${API_BASE_URL}/api/research/stream`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'X-API-Key': API_KEY,
         },
-        body: JSON.stringify({ topic: searchTopic }),
+        body: JSON.stringify({ topic: searchTopic, mode }),
+        signal: controller.signal,
       });
 
       if (!response.ok) {
@@ -94,24 +108,83 @@ export default function App() {
         throw new Error(errorJson.detail || `Server returned error (${response.status})`);
       }
 
-      const data = await response.json();
+      if (!response.body) {
+        throw new Error("Streaming response not supported by browser.");
+      }
 
-      if (data.status === 'success' && data.report) {
-        const fullData = {
-          topic: data.topic || searchTopic,
-          report: data.report,
-          feedback: data.feedback,
-          verdict: data.verdict,
-          sources: data.sources || [],
-        };
-        setReportData(fullData);
-        saveToHistory(fullData);
-      } else {
-        throw new Error("Unexpected payload structure received from research backend.");
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let receivedResult = false;
+
+      const processChunk = (rawEvent) => {
+        const lines = rawEvent.split('\n');
+        let eventName = 'message';
+        const dataLines = [];
+        for (const line of lines) {
+          if (line.startsWith('event:')) {
+            eventName = line.slice(6).trim();
+          } else if (line.startsWith('data:')) {
+            dataLines.push(line.slice(5).trim());
+          }
+        }
+        if (dataLines.length === 0) return;
+
+        let parsed;
+        try {
+          parsed = JSON.parse(dataLines.join('\n'));
+        } catch {
+          return;
+        }
+
+        if (parsed.research_id) {
+          setActiveResearchId(parsed.research_id);
+        }
+
+        if (eventName === 'research.result') {
+          receivedResult = true;
+          const fullData = {
+            topic: parsed.topic || searchTopic,
+            report: parsed.report,
+            feedback: parsed.feedback,
+            verdict: parsed.verdict,
+            sources: parsed.sources || [],
+            mode: parsed.mode || mode,
+            iterations: parsed.iterations,
+            research_id: parsed.research_id,
+          };
+          setReportData(fullData);
+          saveToHistory(fullData);
+        } else if (eventName === 'research.error') {
+          throw new Error(parsed.detail || 'Research stream failed.');
+        } else {
+          setStreamEvents((prev) => [...prev.slice(-24), { event: eventName, ...parsed }]);
+        }
+      };
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop() || '';
+        for (const part of parts) {
+          if (part.trim()) processChunk(part);
+        }
+      }
+      if (buffer.trim()) {
+        processChunk(buffer);
+      }
+
+      if (!receivedResult && !controller.signal.aborted) {
+        throw new Error("Research stream ended before producing a final report.");
       }
     } catch (err) {
+      if (err.name === 'AbortError') {
+        return;
+      }
       if (err.name === 'TypeError' && err.message.includes('fetch')) {
-        setError("Unable to connect to the backend server. Please verify FastAPI backend is running at http://127.0.0.1:8000.");
+        setError("Unable to connect to the server. Please verify the backend is running.");
       } else {
         setError(err.message || "An unexpected error occurred during research.");
       }
@@ -120,10 +193,29 @@ export default function App() {
     }
   };
 
+  const handleCancelResearch = async () => {
+    if (activeResearchId) {
+      fetch(`${API_BASE_URL}/api/research/${activeResearchId}/cancel`, {
+        method: 'POST',
+        headers: { 'X-API-Key': API_KEY },
+      }).catch(() => {});
+    }
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    setIsLoading(false);
+    setError('Research cancelled.');
+  };
+
   const handleReset = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
     setTopic('');
     setReportData(null);
     setError(null);
+    setStreamEvents([]);
+    setActiveResearchId(null);
     setIsLoading(false);
   };
 
@@ -143,18 +235,13 @@ export default function App() {
         
         {/* Hero Banner when idle */}
         {!isLoading && !reportData && (
-          <div className="text-center max-w-3xl mx-auto py-8 space-y-4">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 text-xs font-semibold">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Multi-Agent Deep Research Engine</span>
-            </div>
-            
-            <h1 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight leading-tight">
-              Autonomous AI Research for <span className="gradient-text">Complex Topics</span>
+          <div className="text-center max-w-2xl mx-auto pt-16 pb-4 space-y-2.5">
+            <h1 className="text-3xl sm:text-4xl font-semibold text-zinc-100 tracking-tight">
+              What would you like to research?
             </h1>
 
-            <p className="text-sm sm:text-base text-slate-400 leading-relaxed max-w-2xl mx-auto">
-              Synthesize web insights, verify claims with critical evaluators, and generate structured executive reports in seconds.
+            <p className="text-sm text-zinc-400">
+              Evidence-backed answers with verified sources.
             </p>
           </div>
         )}
@@ -166,30 +253,35 @@ export default function App() {
 
         {/* Loading Pipeline Visualizer */}
         {isLoading && (
-          <LoadingPipeline topic={topic} />
+          <LoadingPipeline
+            topic={topic}
+            mode={researchMode}
+            events={streamEvents}
+            onCancel={handleCancelResearch}
+          />
         )}
 
         {/* Error Display */}
         {error && (
-          <div className="w-full max-w-3xl mx-auto glass-panel p-6 rounded-2xl border border-rose-500/30 bg-rose-950/20 text-slate-200 space-y-4">
-            <div className="flex items-center gap-3 text-rose-400">
-              <AlertTriangle className="w-6 h-6 shrink-0" />
-              <h3 className="text-base font-bold">Research Request Error</h3>
+          <div className="w-full max-w-2xl mx-auto p-5 rounded-2xl border border-rose-500/30 bg-[#141414] text-zinc-200 space-y-3">
+            <div className="flex items-center gap-2.5 text-rose-400">
+              <AlertTriangle className="w-5 h-5 shrink-0" />
+              <h3 className="text-sm font-semibold">Research Error</h3>
             </div>
-            <p className="text-xs text-slate-300 leading-relaxed font-mono">
+            <p className="text-xs text-zinc-400 leading-relaxed font-mono">
               {error}
             </p>
-            <div className="flex items-center gap-3 pt-2">
+            <div className="flex items-center gap-2 pt-1">
               <button
                 onClick={() => handleResearch(topic)}
-                className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 transition-colors shadow-md"
+                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium text-zinc-950 bg-zinc-100 hover:bg-white transition-colors"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>Retry Research</span>
+                <span>Retry</span>
               </button>
               <button
                 onClick={handleReset}
-                className="px-4 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white transition-colors"
+                className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white transition-colors"
               >
                 Cancel
               </button>
@@ -199,13 +291,13 @@ export default function App() {
 
         {/* Report Output Viewer */}
         {!isLoading && reportData && (
-          <div className="space-y-6">
-            <div className="flex items-center justify-between max-w-4xl mx-auto px-1">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between max-w-3xl mx-auto px-1">
               <button
                 onClick={handleReset}
-                className="flex items-center gap-1.5 text-xs font-semibold text-indigo-400 hover:text-indigo-300 transition-colors"
+                className="text-xs font-medium text-zinc-400 hover:text-zinc-100 transition-colors"
               >
-                ← Back to Research Input
+                ← New research
               </button>
             </div>
             <ReportViewer reportData={reportData} apiBaseUrl={API_BASE_URL} />
@@ -229,11 +321,8 @@ export default function App() {
       />
 
       {/* Footer */}
-      <footer className="border-t border-slate-800/80 py-6 text-center text-xs text-slate-500 font-mono">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between px-4 gap-2">
-          <span>RogueAI Deep Researcher &copy; {new Date().getFullYear()}</span>
-          <span>FastAPI + Multi-Agent LangChain Pipeline</span>
-        </div>
+      <footer className="border-t border-zinc-900 py-5 text-center text-xs text-zinc-600">
+        <span>RogueAI &copy; {new Date().getFullYear()}</span>
       </footer>
 
     </div>

@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { 
-  FileText, Download, Copy, Check, ExternalLink, ShieldCheck, 
-  Clock, Hash, Share2, Sparkles, BookOpen, FileDown 
+import {
+  Download, Copy, Check, ExternalLink, Clock, Hash, BookOpen, FileDown,
 } from 'lucide-react';
 
 export default function ReportViewer({ reportData, apiBaseUrl }) {
@@ -13,18 +12,15 @@ export default function ReportViewer({ reportData, apiBaseUrl }) {
 
   const { topic, report, feedback, verdict, sources = [] } = reportData;
 
-  // Calculate statistics
   const wordCount = report ? report.trim().split(/\s+/).length : 0;
   const readingTimeMinutes = Math.max(1, Math.ceil(wordCount / 200));
 
-  // Copy report handler
   const handleCopy = () => {
     navigator.clipboard.writeText(report);
     setCopied(true);
     setTimeout(() => setCopied(false), 2500);
   };
 
-  // Export raw Markdown handler
   const handleExportMarkdown = () => {
     const blob = new Blob([report], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -38,7 +34,6 @@ export default function ReportViewer({ reportData, apiBaseUrl }) {
     a.remove();
   };
 
-  // Download PDF handler via backend API
   const handleDownloadPdf = async () => {
     setIsDownloadingPdf(true);
     setDownloadError(null);
@@ -79,56 +74,44 @@ export default function ReportViewer({ reportData, apiBaseUrl }) {
   };
 
   return (
-    <div className="w-full max-w-4xl mx-auto space-y-6">
-      
-      {/* Report Container */}
-      <div className="glass-panel rounded-2xl p-6 sm:p-8 border border-slate-700/60 shadow-2xl space-y-6">
-        
-        {/* Header Bar */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-800">
-          
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-                Verified Deep Research Report
-              </span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight leading-tight">
+    <div className="w-full max-w-3xl mx-auto space-y-6">
+      <div className="rounded-2xl bg-[#141414] border border-zinc-800 p-6 sm:p-8 space-y-6">
+        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4 pb-6 border-b border-zinc-800">
+          <div className="space-y-2">
+            <h1 className="text-xl sm:text-2xl font-semibold text-zinc-100 tracking-tight leading-snug">
               {topic}
             </h1>
-            
-            {/* Meta stats */}
-            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400 pt-1">
+
+            <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-500">
               <span className="flex items-center gap-1.5 font-mono">
-                <Hash className="w-3.5 h-3.5 text-indigo-400" />
+                <Hash className="w-3.5 h-3.5" />
                 {wordCount.toLocaleString()} words
               </span>
               <span className="flex items-center gap-1.5 font-mono">
-                <Clock className="w-3.5 h-3.5 text-purple-400" />
+                <Clock className="w-3.5 h-3.5" />
                 ~{readingTimeMinutes} min read
               </span>
               <span className="flex items-center gap-1.5 font-mono">
-                <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
-                {sources.length} sources cited
+                <BookOpen className="w-3.5 h-3.5" />
+                {sources.length} sources
               </span>
             </div>
           </div>
 
-          {/* Action buttons */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               onClick={handleCopy}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-800 text-slate-200 hover:bg-slate-700 border border-slate-700 transition-colors shadow-sm"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-white border border-zinc-800 transition-colors"
               title="Copy report text"
             >
               {copied ? (
                 <>
                   <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  <span className="text-emerald-400 font-semibold">Copied!</span>
+                  <span>Copied</span>
                 </>
               ) : (
                 <>
-                  <Copy className="w-3.5 h-3.5 text-slate-400" />
+                  <Copy className="w-3.5 h-3.5" />
                   <span>Copy</span>
                 </>
               )}
@@ -136,23 +119,22 @@ export default function ReportViewer({ reportData, apiBaseUrl }) {
 
             <button
               onClick={handleExportMarkdown}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-800 text-slate-200 hover:bg-slate-700 border border-slate-700 transition-colors shadow-sm"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-white border border-zinc-800 transition-colors"
               title="Export as Markdown"
             >
-              <FileDown className="w-3.5 h-3.5 text-purple-400" />
+              <FileDown className="w-3.5 h-3.5" />
               <span>Markdown</span>
             </button>
 
             <button
               onClick={handleDownloadPdf}
               disabled={isDownloadingPdf}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 transition-all shadow-md shadow-indigo-600/20"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold text-zinc-950 bg-zinc-100 hover:bg-white disabled:opacity-50 transition-colors"
             >
-              <Download className="w-4 h-4" />
-              <span>{isDownloadingPdf ? 'Generating PDF...' : 'Download PDF'}</span>
+              <Download className="w-3.5 h-3.5" />
+              <span>{isDownloadingPdf ? 'Exporting...' : 'PDF'}</span>
             </button>
           </div>
-
         </div>
 
         {downloadError && (
@@ -161,39 +143,24 @@ export default function ReportViewer({ reportData, apiBaseUrl }) {
           </div>
         )}
 
-        {/* Critic Verdict Callout Banner */}
         {(verdict || feedback) && (
-          <div className="p-4 rounded-xl bg-purple-950/30 border border-purple-500/30 flex items-start gap-3">
-            <ShieldCheck className="w-5 h-5 text-purple-400 shrink-0 mt-0.5" />
-            <div className="space-y-1 text-xs">
-              <span className="font-bold text-purple-300 uppercase tracking-wider">
-                Critic Agent Verdict
-              </span>
-              <p className="text-purple-200 leading-relaxed">
-                {verdict || feedback}
-              </p>
-            </div>
+          <div className="p-3.5 rounded-xl bg-zinc-900/70 border border-zinc-800 text-xs text-zinc-400 leading-relaxed">
+            {verdict || feedback}
           </div>
         )}
 
-        {/* Report Content Markdown Renderer */}
-        <div className="prose prose-invert max-w-none prose-indigo pt-2">
+        <div className="prose prose-invert max-w-none pt-1">
           <ReactMarkdown remarkPlugins={[remarkGfm]}>
             {report}
           </ReactMarkdown>
         </div>
 
-        {/* Discovered Sources Grid */}
         {sources && sources.length > 0 && (
-          <div className="pt-6 border-t border-slate-800 space-y-3">
+          <div className="pt-6 border-t border-zinc-800 space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2">
-                <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
-                <span>Verified Reference Sources</span>
+              <h3 className="text-xs font-medium text-zinc-400">
+                Sources ({sources.length})
               </h3>
-              <span className="text-[11px] text-slate-500 font-mono">
-                {sources.length} link{sources.length === 1 ? '' : 's'}
-              </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -209,26 +176,24 @@ export default function ReportViewer({ reportData, apiBaseUrl }) {
                     href={src.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center justify-between p-3 rounded-xl bg-slate-900/60 border border-slate-800 hover:border-indigo-500/40 hover:bg-slate-800/80 transition-all text-xs text-slate-300 group"
+                    className="flex items-center justify-between p-2.5 rounded-xl bg-zinc-900/50 border border-zinc-800 hover:border-zinc-700 hover:bg-zinc-900 transition-colors text-xs text-zinc-300 group"
                   >
                     <div className="flex items-center gap-2.5 truncate">
-                      <span className="w-5 h-5 rounded-full bg-slate-800 flex items-center justify-center text-[10px] font-mono text-indigo-400 border border-slate-700 shrink-0">
+                      <span className="w-5 h-5 rounded-md bg-zinc-800 flex items-center justify-center text-[10px] font-mono text-zinc-400 shrink-0">
                         {idx + 1}
                       </span>
-                      <span className="truncate font-mono text-slate-200 group-hover:text-indigo-300">
+                      <span className="truncate text-zinc-300 group-hover:text-white">
                         {src.title || domain}
                       </span>
                     </div>
-                    <ExternalLink className="w-3.5 h-3.5 text-slate-500 group-hover:text-indigo-400 shrink-0 ml-2" />
+                    <ExternalLink className="w-3.5 h-3.5 text-zinc-600 group-hover:text-zinc-300 shrink-0 ml-2" />
                   </a>
                 );
               })}
             </div>
           </div>
         )}
-
       </div>
-
     </div>
   );
 }
