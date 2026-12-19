@@ -22,6 +22,9 @@ frontend/dist/
 .env.local
 .env.production
 
+# Local state database
+*.db
+
 # IDE & OS
 .vscode/
 .idea/

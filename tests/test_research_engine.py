@@ -338,6 +338,38 @@ class TestExecutionReplanningAndBudgets(unittest.TestCase):
             )
         )
         self.assertEqual(cancel_state.tasks["t1"].status, TaskStatus.CANCELLED)
+        state_after = store.get(cancel_state.research_id)
+        self.assertIsNotNone(state_after)
+        self.assertTrue(store.is_cancelled(cancel_state.research_id))
+
+    def test_sqlite_state_persistence_across_store_instances(self):
+        import os
+        import tempfile
+
+        fd, db_file = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        try:
+            store1 = ResearchStateStore(db_path=db_file)
+            state = ResearchState(
+                original_query="persistent query",
+                mode=ResearchMode.ADVANCED,
+                status=ResearchStatus.COMPLETED,
+                report="# Persisted Report",
+            )
+            store1.create(state)
+
+            # Simulate a fresh worker/process reading from the same SQLite database
+            store2 = ResearchStateStore(db_path=db_file)
+            rehydrated = store2.get(state.research_id)
+            self.assertIsNotNone(rehydrated)
+            self.assertEqual(rehydrated.original_query, "persistent query")
+            self.assertEqual(rehydrated.mode, ResearchMode.ADVANCED)
+            self.assertEqual(rehydrated.report, "# Persisted Report")
+            self.assertTrue(store2.cancel(state.research_id))
+            self.assertTrue(store1.is_cancelled(state.research_id))
+        finally:
+            if os.path.exists(db_file):
+                os.remove(db_file)
 
 
 class TestIntegrationWithApp(unittest.TestCase):

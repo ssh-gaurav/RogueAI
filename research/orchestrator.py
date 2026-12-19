@@ -96,6 +96,7 @@ class ResearchOrchestrator:
                     self._synthesizer.synthesize_conversational, state.original_query
                 )
                 state.status = ResearchStatus.COMPLETED
+                self._store.save(state)
                 await _emit(
                     on_event,
                     ResearchEvent(
@@ -121,6 +122,7 @@ class ResearchOrchestrator:
                 state.tasks[task.id] = task
 
             TaskScheduler.validate_dag(state.tasks)
+            self._store.save(state)
 
             await _emit(
                 on_event,
@@ -158,6 +160,7 @@ class ResearchOrchestrator:
                 evaluation = await asyncio.to_thread(self._evaluator.evaluate, state)
                 state.knowledge_gaps = evaluation.knowledge_gaps
                 state.contradictions = evaluation.contradictions
+                self._store.save(state)
 
                 await _emit(
                     on_event,
@@ -226,6 +229,7 @@ class ResearchOrchestrator:
 
             state.report = await asyncio.to_thread(self._synthesizer.synthesize_report, state)
             state.status = ResearchStatus.COMPLETED
+            self._store.save(state)
 
             await _emit(
                 on_event,
@@ -244,6 +248,7 @@ class ResearchOrchestrator:
         except Exception as exc:
             state.status = ResearchStatus.FAILED
             state.errors.append(str(exc))
+            self._store.save(state)
             await _emit(
                 on_event,
                 ResearchEvent(
@@ -259,12 +264,13 @@ class ResearchOrchestrator:
     def _is_cancelled(state: ResearchState, cancel_event: threading.Event | None) -> bool:
         return state.cancelled or (cancel_event is not None and cancel_event.is_set())
 
-    @staticmethod
     async def _handle_cancelled(
+        self,
         state: ResearchState,
         on_event: EventCallback | None,
     ) -> ResearchState:
         state.status = ResearchStatus.CANCELLED
+        self._store.save(state)
         await _emit(
             on_event,
             ResearchEvent(

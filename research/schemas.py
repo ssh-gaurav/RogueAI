@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from datetime import datetime, timezone
 from enum import Enum
+import os
+import sqlite3
 import threading
 import time
 from typing import Any, Literal
@@ -264,13 +267,38 @@ class ResearchEvent(BaseModel):
 
 
 class ResearchStateStore:
-    """Thread-safe in-memory persistence and cancellation registry."""
+    """Thread-safe SQLite-backed persistence and cancellation registry."""
 
-    def __init__(self, max_entries: int = 200):
+    def __init__(self, max_entries: int = 200, db_path: str | None = None):
         self._lock = threading.RLock()
         self._states: dict[str, ResearchState] = {}
         self._cancel_events: dict[str, threading.Event] = {}
         self._max_entries = max_entries
+        default_db = os.path.join(
+            os.path.dirname(os.path.dirname(__file__)), ".rogueai_state.db"
+        )
+        self._db_path = db_path or os.getenv("RESEARCH_DB_PATH") or default_db
+        self._init_db()
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self._db_path, timeout=5.0, check_same_thread=False)
+        return conn
+
+    def _init_db(self) -> None:
+        with self._lock:
+            with closing(self._connect()) as conn:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS research_states (
+                        research_id TEXT PRIMARY KEY,
+                        status TEXT NOT NULL,
+                        cancelled INTEGER NOT NULL DEFAULT 0,
+                        state_json TEXT NOT NULL,
+                        updated_at REAL NOT NULL
+                    )
+                    """
+                )
+                conn.commit()
 
     def create(self, state: ResearchState) -> ResearchState:
         with self._lock:
@@ -280,24 +308,77 @@ class ResearchStateStore:
                 self._cancel_events.pop(oldest_key, None)
             self._states[state.research_id] = state
             self._cancel_events[state.research_id] = threading.Event()
+            self.save(state)
             return state
+
+    def save(self, state: ResearchState) -> None:
+        with self._lock:
+            self._states[state.research_id] = state
+            with closing(self._connect()) as conn:
+                conn.execute(
+                    """
+                    INSERT INTO research_states (research_id, status, cancelled, state_json, updated_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(research_id) DO UPDATE SET
+                        status = excluded.status,
+                        cancelled = excluded.cancelled,
+                        state_json = excluded.state_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        state.research_id,
+                        state.status.value,
+                        1 if state.cancelled else 0,
+                        state.model_dump_json(),
+                        time.time(),
+                    ),
+                )
+                conn.commit()
 
     def get(self, research_id: str) -> ResearchState | None:
         with self._lock:
-            return self._states.get(research_id)
+            cached = self._states.get(research_id)
+            if cached is not None:
+                return cached
+            with closing(self._connect()) as conn:
+                row = conn.execute(
+                    "SELECT state_json, cancelled FROM research_states WHERE research_id = ?",
+                    (research_id,),
+                ).fetchone()
+            if not row:
+                return None
+            state = ResearchState.model_validate_json(row[0])
+            if row[1]:
+                state.cancelled = True
+            self._states[research_id] = state
+            return state
 
     def get_cancel_event(self, research_id: str) -> threading.Event | None:
         with self._lock:
             return self._cancel_events.get(research_id)
 
-    def cancel(self, research_id: str) -> bool:
+    def is_cancelled(self, research_id: str) -> bool:
         with self._lock:
             ev = self._cancel_events.get(research_id)
-            state = self._states.get(research_id)
-            if ev is None or state is None:
+            if ev is not None and ev.is_set():
+                return True
+            with closing(self._connect()) as conn:
+                row = conn.execute(
+                    "SELECT cancelled FROM research_states WHERE research_id = ?",
+                    (research_id,),
+                ).fetchone()
+            return bool(row and row[0])
+
+    def cancel(self, research_id: str) -> bool:
+        with self._lock:
+            state = self.get(research_id)
+            if state is None:
                 return False
-            ev.set()
+            ev = self._cancel_events.get(research_id)
+            if ev is not None:
+                ev.set()
             state.cancelled = True
+            self.save(state)
             return True
 
 
