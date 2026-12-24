@@ -7,14 +7,16 @@ from langchain_core.prompts import ChatPromptTemplate
 
 from agents import get_llm
 from research.evidence import EvidenceManager
+from research.retriever import HybridRetriever
 from research.schemas import ResearchState
 
 
 class ResponseSynthesizer:
     """Synthesizes final cited research reports or concise conversational replies."""
 
-    def __init__(self, llm=None):
+    def __init__(self, llm=None, retriever: HybridRetriever | None = None):
         self._llm = llm
+        self._retriever = retriever or HybridRetriever()
 
     def _model(self):
         return self._llm or get_llm()
@@ -46,11 +48,14 @@ class ResponseSynthesizer:
                 "## Sources\nNo verified sources were collected."
             )
 
-        # Build bounded untrusted evidence block
+        # Rank and chunk evidence via hybrid BM25 + FAISS RRF retrieval
+        ranked_evidence = self._retriever.rank_evidence(
+            state.original_query, state.evidence, top_k=14
+        )
         evidence_blocks: list[str] = []
         char_budget = 9000
         used_chars = 0
-        for idx, ev in enumerate(state.evidence, start=1):
+        for idx, ev in enumerate(ranked_evidence, start=1):
             block = (
                 f"[{idx}] URL: {ev.source_url}\n"
                 f"Title: {ev.source_title or 'N/A'}\n"

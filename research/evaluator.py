@@ -5,14 +5,16 @@ from __future__ import annotations
 from typing import Callable
 
 from agents import invoke_structured
+from research.retriever import HybridRetriever
 from research.schemas import EvaluationResult, ResearchMode, ResearchState
 
 
 class ResearchEvaluator:
     """Evaluates collected evidence against research objectives and budgets."""
 
-    def __init__(self, llm_invoker: Callable | None = None):
+    def __init__(self, llm_invoker: Callable | None = None, retriever: HybridRetriever | None = None):
         self._invoke = llm_invoker or invoke_structured
+        self._retriever = retriever or HybridRetriever()
 
     def evaluate(self, state: ResearchState) -> EvaluationResult:
         """Assess evidence sufficiency, gaps, contradictions, and replanning need."""
@@ -48,10 +50,13 @@ class ResearchEvaluator:
                 stop_reason="Iteration limit reached" if state.iterations >= state.budget.max_iterations else "Quick mode single-pass complete",
             )
 
+        top_evidence = self._retriever.rank_evidence(
+            state.original_query, state.evidence, top_k=12
+        )
         evidence_summary = "\n".join(
             f"- [{ev.source_url}] (cred={ev.credibility_score}, rel={ev.relevance_score}): "
             f"{ev.excerpt[:350]}"
-            for ev in state.evidence[:12]
+            for ev in top_evidence
         )
         messages = [
             (

@@ -14,6 +14,7 @@ from research.evidence import EvidenceManager, normalize_url
 from research.executor import ResearchExecutor
 from research.orchestrator import ResearchOrchestrator
 from research.planner import Replanner, ResearchPlanner
+from research.retriever import HybridRetriever, chunk_text
 from research.scheduler import (
     CircularDependencyError,
     InvalidDependencyError,
@@ -199,6 +200,31 @@ class TestEvidenceAndSecurity(unittest.TestCase):
         )
         verified = EvidenceManager.verify_citations("", state)
         self.assertEqual(verified, ["https://nature.com/articles/fusion2026"])
+
+    def test_hybrid_bm25_faiss_retrieval_and_chunking(self):
+        long_text = (
+            " ".join(["Background filler about general chemistry."] * 15)
+            + " Sulfide solid electrolytes achieve ionic conductivity above 10 mS/cm at room temperature. "
+            + " ".join(["More unrelated boilerplate text."] * 15)
+        )
+        chunks = chunk_text(long_text, chunk_size=220, overlap=40)
+        self.assertGreater(len(chunks), 2)
+
+        state = ResearchState(original_query="sulfide solid electrolyte ionic conductivity")
+        EvidenceManager.add_evidence(
+            state, "t1", "battery", "https://nature.com/articles/unrelated", "History", "Medieval pottery techniques and ceramic glazes."
+        )
+        EvidenceManager.add_evidence(
+            state, "t1", "battery", "https://arxiv.org/abs/sulfide2026", "Sulfide Paper", long_text, is_scraped_fulltext=True
+        )
+
+        retriever = HybridRetriever(chunk_size=220, overlap=40)
+        ranked = retriever.rank_evidence(
+            "sulfide solid electrolyte ionic conductivity", state.evidence, top_k=3
+        )
+        self.assertGreaterEqual(len(ranked), 1)
+        self.assertEqual(ranked[0].source_url, "https://arxiv.org/abs/sulfide2026")
+        self.assertIn("ionic conductivity", ranked[0].excerpt.lower())
 
 
 class TestExecutionReplanningAndBudgets(unittest.TestCase):
